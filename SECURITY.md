@@ -23,10 +23,12 @@ account if the agent should not be able to write.
   as `URL` objects and the origin is compared to that constant *before* the
   `Authorization` header is attached; anything else throws. The host is then
   written out literally in the `fetch` call itself, so the destination is
-  readable without following a variable (`src/index.mjs`, `clickupGet`).
-- The native tools (`get_task`, `get_list_statuses`, `get_task_tree`,
-  `get_task_activity`) issue `GET` only. The
-  method is hardcoded in the one helper they share.
+  readable without following a variable (`src/index.mjs`, `clickupRequest`).
+- The read-only native tools (`get_task`, `get_list_statuses`,
+  `get_task_tree`, `get_task_activity`) issue `GET` only, through a wrapper
+  with the method hardcoded. The tools added in 1.2.0 (`src/extra.mjs`) use
+  the same helper with one of four fixed verbs and never choose the host;
+  they are switched off by any `ENABLED_TOOLS` that does not name them.
 - The child process (`@twofeetup/clickup-mcp`) is resolved from this package's
   own dependency. `CLICKUP_MCP_ENTRY` is honoured only when it resolves inside
   that installed package, so it cannot be used to hand the token to arbitrary

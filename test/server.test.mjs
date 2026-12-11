@@ -82,8 +82,15 @@ test('tools/list returns the documented set, native tools included', async () =>
   const { replies } = await shared();
   const names = replies.find((r) => r.id === 2).result.tools.map((t) => t.name);
 
-  assert.equal(names.length, 13);
+  assert.equal(names.length, 20);
   for (const expected of [
+    'task_relations',
+    'custom_fields',
+    'comment_threads',
+    'time_in_status',
+    'chat',
+    'bulk_tasks',
+    'get_current_user',
     'get_task',
     'get_list_statuses',
     'get_task_tree',

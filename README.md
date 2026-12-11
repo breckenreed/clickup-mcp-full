@@ -195,6 +195,30 @@ relying on tool selection.
 | `manage_container` | write | Create, update, delete lists and folders |
 | `operate_tags` | read, write | List, create, update, delete tags |
 | `task_time_tracking` | read, write | Get, start, stop, add, delete entries |
+| `task_relations` | write | Dependencies, links, extra lists, re-parent, merge |
+| `custom_fields` | read, write | List a list's fields; set or clear a value (options by name) |
+| `comment_threads` | read, write | Threaded replies, edit, resolve, delete; list comments |
+| `bulk_tasks` | write | Create or update up to 50 tasks in one call |
+| `time_in_status` | read | Time spent in each status, one task or many (paid ClickApp) |
+| `chat` | read, write | Channels, messages, replies; send and reply |
+| `get_current_user` | read | Who the token is, their timezone and current time |
+
+The seven tools added in 1.2.0 cover what the official ClickUp MCP offers and
+upstream does not. They follow `ENABLED_TOOLS` and `DISABLED_TOOLS`: with
+neither set they are on; an install that already sets `ENABLED_TOOLS` gets
+them only once it names them, so an update does not hand an agent new write
+tools unasked. With `DOCUMENT_SUPPORT=true` and the document tools named in
+`ENABLED_TOOLS`, `list_documents`, `manage_document` and
+`manage_document_page` create, read, list and append to Docs through
+ClickUp's v3 API. On the Free plan leave a doc's `visibility` unset:
+`PRIVATE` is refused with a 403.
+
+### What the official connector has that this cannot
+
+ClickUp's public API has no endpoints for Brain (AI answers and uploads),
+reminders, saved AI skills, automations, forms and notification settings, so
+those stay with the official connector. Deleting doc pages is missing from
+the API too.
 
 Upstream also ships `attach_file_to_task`, which uploads a local file into
 ClickUp. It is **off by default** here: for an agent that runs without
@@ -230,8 +254,9 @@ about where it can travel. All of it is asserted by the tests in `test/`.
   `https://api.clickup.com`, and only then sent — with the host written out
   literally in the `fetch` call. A request anywhere else throws before the
   `Authorization` header exists.
-- **Read-only native path.** All four native tools share one helper with the method
-  hardcoded to GET. Callers pass a path, never a method or a host.
+- **One native path, fixed verbs.** Every native tool shares one helper.
+  Callers pass a path and one of GET, POST, PUT or DELETE, never a host, and
+  the four read tools use a wrapper with GET hardcoded.
 - **A trimmed child environment.** The wrapped server is a child process and
   receives only the variables it reads, plus what Node needs to start — not the
   whole environment of the editor that launched this one, and never

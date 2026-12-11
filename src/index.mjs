@@ -107,9 +107,15 @@ import {
   NATIVE_TOOL_NAMES,
   normaliseArgs,
 } from './tools.mjs';
+import {
+  EXTRA_TOOL_NAMES,
+  EXTRA_TOOLS,
+  isExtraEnabled,
+  makeExtraHandlers,
+} from './extra.mjs';
 
 const require = createRequire(import.meta.url);
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
   process.stderr.write(
@@ -259,9 +265,15 @@ const CLICKUP_API = `${CLICKUP_ORIGIN}/api/v2`;
 // ClickUp web app itself calls. See the header comment on get_task_activity.
 const CLICKUP_V1 = `${CLICKUP_ORIGIN}/v1`;
 
-// The single network path for native tools. GET is hardcoded, and callers only
-// supply a path, so nothing here can become a write.
-async function clickupGet(path, base = CLICKUP_API) {
+const CLICKUP_V3 = `${CLICKUP_ORIGIN}/api/v3`;
+
+// The single network path for native tools. Callers supply a path and one of
+// four fixed verbs, never a host, and the origin is checked before the
+// credential is attached.
+const METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE']);
+
+async function clickupRequest(method, path, { base = CLICKUP_API, body } = {}) {
+  if (!METHODS.has(method)) throw new Error(`refusing HTTP method ${method}`);
   const url = new URL(`${base}${path}`);
   // A ClickUp personal token carries the whole workspace. Pin it to one
   // origin, so neither a later edit nor a crafted `base` can send it anywhere
@@ -272,21 +284,31 @@ async function clickupGet(path, base = CLICKUP_API) {
   // The origin is spelled out again in the call itself: a reader — or a static
   // analyzer — can see where the credential goes without following `base`.
   const res = await fetch(`https://api.clickup.com${url.pathname}${url.search}`, {
-    method: 'GET',
+    method,
     headers: {
       Authorization: process.env.CLICKUP_API_KEY || '',
       'Content-Type': 'application/json',
     },
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) {
-    const body = await res.text().catch(() => '');
+    const text = await res.text().catch(() => '');
     throw new Error(
-      `ClickUp API ${res.status} ${res.statusText} on ${path}` +
-        (body ? `: ${body.slice(0, 200)}` : ''),
+      `ClickUp API ${res.status} ${res.statusText} on ${method} ${url.pathname}` +
+        (text ? `: ${text.slice(0, 300)}` : ''),
     );
   }
-  return res.json();
+  const text = await res.text();
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { raw: text };
+  }
 }
+
+// The read-only native tools keep their own GET-only entry point.
+const clickupGet = (path, base = CLICKUP_API) => clickupRequest('GET', path, { base });
 
 // Native tools bypass the child's REQUEST_SPACING, so honour it here too:
 // the token's rate limit is shared with every other integration using it.
@@ -553,7 +575,20 @@ async function getListStatuses(args) {
   );
 }
 
+const EXTRA_HANDLERS = makeExtraHandlers({
+  request: (method, path, { body, v3 } = {}) =>
+    clickupRequest(method, path, { body, base: v3 ? CLICKUP_V3 : CLICKUP_API }),
+  pause: () => spaceRequests() || Promise.resolve(),
+  teamId: process.env.CLICKUP_TEAM_ID,
+});
+
+const ACTIVE_EXTRAS = EXTRA_TOOLS.filter((tool) => isExtraEnabled(tool.name));
+const ACTIVE_EXTRA_NAMES = new Set(ACTIVE_EXTRAS.map((tool) => tool.name));
+
 const NATIVE_HANDLERS = {
+  ...Object.fromEntries(
+    [...ACTIVE_EXTRA_NAMES].map((name) => [name, EXTRA_HANDLERS[name]]),
+  ),
   get_task: getTask,
   get_list_statuses: getListStatuses,
   get_task_tree: getTaskTree,
@@ -631,7 +666,21 @@ function handleFromClient(line) {
   }
 
   // Native tools are answered here and never reach the child.
-  if (msg.method === 'tools/call' && NATIVE_TOOL_NAMES.has(msg.params?.name)) {
+  const callName = msg.method === 'tools/call' ? msg.params?.name : null;
+  if (callName && EXTRA_TOOL_NAMES.has(callName) && !ACTIVE_EXTRA_NAMES.has(callName)) {
+    if (msg.id !== undefined && msg.id !== null) {
+      toClient({
+        jsonrpc: '2.0',
+        id: msg.id,
+        result: {
+          isError: true,
+          content: [{ type: 'text', text: `${callName} is not enabled on this server.` }],
+        },
+      });
+    }
+    return;
+  }
+  if (callName && (NATIVE_TOOL_NAMES.has(callName) || ACTIVE_EXTRA_NAMES.has(callName))) {
     if (msg.id !== undefined && msg.id !== null) {
       runNativeTool(msg.id, msg.params.name, msg.params?.arguments || {});
     }
@@ -662,7 +711,7 @@ function handleFromChild(line) {
   if (key !== null && pendingListTools.delete(key)) {
     if (Array.isArray(msg.result?.tools)) {
       msg.result.tools = decorateChildTools(msg.result.tools);
-      msg.result.tools.push(...NATIVE_TOOLS);
+      msg.result.tools.push(...NATIVE_TOOLS, ...ACTIVE_EXTRAS);
     }
   } else if (key !== null && pendingInitialize.delete(key)) {
     if (msg.result?.serverInfo?.name) {
