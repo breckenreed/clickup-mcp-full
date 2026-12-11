@@ -70,3 +70,22 @@ rejected rather than forwarded.
 
 Fixes land on `main` and are released from it. There are no maintained release
 branches.
+
+## What CI checks
+
+`.github/workflows/security.yml` runs on every pull request, on pushes to
+main, and weekly:
+
+- **Secret scan.** gitleaks (pinned release, checksum-verified) over every
+  commit on every branch and over the checked-out tree. `.gitleaks.toml`
+  allowlists only the deliberate fake token used by the leak tests.
+- **Credential-leak tests** (`test/leak.test.mjs`). The server runs with a
+  canary token and a fetch stub that answers every request with an error body
+  echoing the Authorization header. Every native tool is called, hostile ids
+  included, and the test fails if the canary shows up in stdout or stderr, or
+  if any request goes anywhere but `https://api.clickup.com`. Everything the
+  server writes passes through `redact()` in `src/index.mjs`.
+- **Dependency audit** (`scripts/audit-gate.mjs`). Fails on any high or
+  critical advisory in the runtime tree unless `.audit-allowlist.json` lists it
+  with a reason and an expiry date. An expired entry fails too.
+- **Dependency review** on pull requests, for newly added vulnerable packages.

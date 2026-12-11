@@ -139,7 +139,20 @@ if (process.argv.includes('--version') || process.argv.includes('-v')) {
   process.exit(0);
 }
 
-const log = (...parts) => console.error('[clickup-mcp-full]', ...parts);
+// Last line of defence for the token: anything this process writes — tool
+// results, relayed child output, logs — passes through redact(). ClickUp error
+// bodies are quoted into messages, and nothing guarantees an API (or upstream)
+// never echoes the Authorization header back.
+const SECRET = String(process.env.CLICKUP_API_KEY || '').trim();
+const TOKEN_SHAPE = /pk_[A-Za-z0-9_]{16,}/g;
+function redact(text) {
+  let out = String(text);
+  if (SECRET.length >= 8) out = out.split(SECRET).join('[redacted]');
+  return out.replace(TOKEN_SHAPE, 'pk_[redacted]');
+}
+
+const log = (...parts) =>
+  console.error(redact(['[clickup-mcp-full]', ...parts].join(' ')));
 
 // ── Configuration ──────────────────────────────────────────────────────────
 
@@ -248,8 +261,12 @@ childEnv.ENABLE_SSE = 'false';
 childEnv.ENABLE_STDIO = 'true';
 
 const child = spawn(process.execPath, [childEntry], {
-  stdio: ['pipe', 'pipe', 'inherit'], // child stderr flows to ours, for host logs
+  stdio: ['pipe', 'pipe', 'pipe'], // child stderr is relayed, redacted, below
   env: childEnv,
+});
+
+createInterface({ input: child.stderr, crlfDelay: Infinity }).on('line', (line) => {
+  process.stderr.write(`${redact(line)}\n`);
 });
 
 child.on('error', (err) => {
@@ -598,7 +615,7 @@ const NATIVE_HANDLERS = {
 // ── JSON-RPC plumbing ──────────────────────────────────────────────────────
 
 const writeLine = (stream, msg) => stream.write(`${JSON.stringify(msg)}\n`);
-const toClient = (msg) => writeLine(process.stdout, msg);
+const toClient = (msg) => process.stdout.write(`${redact(JSON.stringify(msg))}\n`);
 const toChild = (msg) => writeLine(child.stdin, msg);
 
 // ids may be numbers or strings; keep the type in the key so 1 and "1" differ.
