@@ -213,3 +213,35 @@ test('--version prints the version and exits', async () => {
 after(() => {
   handshake = null;
 });
+
+test('a doc id passed as a task id is refused with a pointer to the doc tools', async () => {
+  // 2kxuzqnn-872 is the shape of a ClickUp doc id. Sent to a task endpoint it
+  // comes back as 401 "Team not authorized" (OAUTH_027), which reads like a
+  // bad token; the server must catch it before any request is made.
+  const calls = [
+    ['get_task', { taskId: '2kxuzqnn-872' }],
+    ['get_task_tree', { task_id: '2kxuzqnn-872' }],
+    ['manage_task', { action: 'update', taskId: '2kxuzqnn-872', name: 'x' }],
+    ['task_comments', { action: 'get', taskId: '2kxuzqnn-872' }],
+    ['time_in_status', { taskIds: ['86capt3b', '2kxuzqnn-872'] }],
+    ['bulk_tasks', { action: 'update', tasks: [{ taskId: '2kxuzqnn-872', name: 'x' }] }],
+  ];
+  const messages = [
+    initialize,
+    ...calls.map(([name, args], i) => ({
+      jsonrpc: '2.0',
+      id: 100 + i,
+      method: 'tools/call',
+      params: { name, arguments: args },
+    })),
+  ];
+  const { replies } = await talk(messages);
+  for (let i = 0; i < calls.length; i++) {
+    const reply = replies.find((r) => r.id === 100 + i);
+    assert.ok(reply, `${calls[i][0]} answered`);
+    assert.equal(reply.result.isError, true, `${calls[i][0]} refused`);
+    const text = reply.result.content[0].text;
+    assert.match(text, /doc, page or chat id, not a task id/);
+    assert.match(text, /manage_document_page/);
+  }
+});
