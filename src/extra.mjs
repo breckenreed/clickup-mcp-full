@@ -78,7 +78,7 @@ export const EXTRA_TOOLS = [
             'merge',
           ],
         },
-        taskId: str('REQUIRED: the task acted on (for merge, the one kept).'),
+        taskId: str('REQUIRED: the task acted on (for merge, the one kept), e.g. "86capt3b". Not a doc id like "2kxuzqnn-872".'),
         otherTaskId: str('The other task, for dependency, link and set_parent.'),
         direction: {
           type: 'string',
@@ -154,7 +154,7 @@ export const EXTRA_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        taskIds: strArray('REQUIRED: one or more task ids.'),
+        taskIds: strArray('REQUIRED: one or more task ids, e.g. "86capt3b" (not doc ids like "2kxuzqnn-872").'),
       },
       required: ['taskIds'],
     },

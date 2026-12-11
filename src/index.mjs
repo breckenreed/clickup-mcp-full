@@ -103,6 +103,8 @@ import {
 import {
   DEFAULT_TOOLS,
   decorateChildTools,
+  docIdRefusal,
+  findDocLikeTaskId,
   NATIVE_TOOLS,
   NATIVE_TOOL_NAMES,
   normaliseArgs,
@@ -313,6 +315,10 @@ async function clickupRequest(method, path, { base = CLICKUP_API, body } = {}) {
     throw new Error(
       `ClickUp API ${res.status} ${res.statusText} on ${method} ${url.pathname}` +
         (text ? `: ${text.slice(0, 300)}` : ''),
+        (text.includes('OAUTH_027')
+          ? '. OAUTH_027 here usually means the id is not a task in this ' +
+            'workspace (a doc or page id such as "2kxuzqnn-872"?), not a bad token.'
+          : ''),
     );
   }
   const text = await res.text();
@@ -693,6 +699,20 @@ function handleFromClient(line) {
           isError: true,
           content: [{ type: 'text', text: `${callName} is not enabled on this server.` }],
         },
+      });
+    }
+    return;
+  }
+  // A doc id in a task argument gets a misleading 401 from ClickUp; answer
+  // with the right tool instead, for upstream's tools and ours alike.
+  const docLike = callName ? findDocLikeTaskId(msg.params?.arguments) : null;
+  if (docLike) {
+    if (msg.id !== undefined && msg.id !== null) {
+      log(`${callName}: refused doc-style task id ${docLike}`);
+      toClient({
+        jsonrpc: '2.0',
+        id: msg.id,
+        result: { isError: true, content: [{ type: 'text', text: docIdRefusal(callName, docLike) }] },
       });
     }
     return;
