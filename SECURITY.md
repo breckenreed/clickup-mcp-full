@@ -88,4 +88,3 @@ main, and weekly:
 - **Dependency audit** (`scripts/audit-gate.mjs`). Fails on any high or
   critical advisory in the runtime tree unless `.audit-allowlist.json` lists it
   with a reason and an expiry date. An expired entry fails too.
-- **Dependency review** on pull requests, for newly added vulnerable packages.

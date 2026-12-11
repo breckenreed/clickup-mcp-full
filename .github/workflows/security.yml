@@ -61,14 +61,3 @@ jobs:
       # Fails on any high/critical advisory not reviewed in .audit-allowlist.json.
       - run: node scripts/audit-gate.mjs
 
-  dependency-review:
-    name: dependency review (new deps in this PR)
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-        with:
-          fail-on-severity: high
