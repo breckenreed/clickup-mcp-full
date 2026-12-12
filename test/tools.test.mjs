@@ -9,6 +9,8 @@ import {
   NATIVE_TOOLS,
   TOOL_ANNOTATIONS,
   coerceArg,
+  DOC_LIKE_ID,
+  findDocLikeTaskId,
   normaliseArgs,
 } from '../src/tools.mjs';
 
@@ -153,4 +155,19 @@ test('coerceArg turns a string into the declared type', () => {
   assert.deepEqual(coerceArg('status, tag', 'array'), ['status', 'tag']);
   assert.deepEqual(coerceArg('status', 'array'), ['status']);
   assert.equal(coerceArg('not a number', 'number'), 'not a number');
+});
+
+test('doc, page and chat ids are told apart from task ids', () => {
+  for (const id of ['2kxuzqnn-872', '2kxuzqnn-1092', '2kxuzqnn-52', 'a1b2c3d4-7']) {
+    assert.ok(DOC_LIKE_ID.test(id), `${id} is doc-like`);
+  }
+  for (const id of ['86capt3b', '1an1y1npam8', 'DEV-123', 'PROJ-9', 'dev-12', '901220215330']) {
+    assert.ok(!DOC_LIKE_ID.test(id), `${id} is a task or list id`);
+  }
+  assert.equal(findDocLikeTaskId({ taskId: '86capt3b' }), null);
+  assert.equal(findDocLikeTaskId({ task_id: '2kxuzqnn-872' }), '2kxuzqnn-872');
+  assert.equal(findDocLikeTaskId({ sourceTaskIds: ['a', '2kxuzqnn-1'] }), '2kxuzqnn-1');
+  assert.equal(findDocLikeTaskId({ tasks: [{ taskId: '2kxuzqnn-9' }] }), '2kxuzqnn-9');
+  // a doc's own tools take doc ids freely
+  assert.equal(findDocLikeTaskId({ documentId: '2kxuzqnn-872' }), null);
 });

@@ -8,6 +8,50 @@
 
 import { EXTRA_TOOLS } from './extra.mjs';
 
+// ── Id formats ─────────────────────────────────────────────────────────────
+//
+// Docs, doc pages and chat channels share one id shape: a lowercase workspace
+// prefix that contains a digit, a dash, and a number ("2kxuzqnn-872"). Task
+// ids never look like that: they are bare ("86capt3b") or carry an uppercase,
+// letters-only custom prefix ("DEV-123"). Handing a doc id to a task endpoint
+// gets back 401 "Team not authorized" (OAUTH_027), which reads like a bad
+// token, so agents retry or blame the key instead of switching tools.
+export const DOC_LIKE_ID = /^(?=[a-z0-9]*\d)[a-z0-9]{6,}-\d+$/;
+
+export const TASK_ID_NOTE =
+  ' Task ids look like "86capt3b", or "DEV-123" for a custom id. An id like ' +
+  '"2kxuzqnn-872" is a doc, page or chat id, not a task: read docs with ' +
+  'list_documents and manage_document_page.';
+
+// Every argument that names a task, in this server's tools and upstream's.
+const TASK_ID_KEYS = ['taskId', 'task_id', 'customTaskId', 'otherTaskId'];
+const TASK_ID_LIST_KEYS = ['taskIds', 'sourceTaskIds'];
+
+export function findDocLikeTaskId(args) {
+  if (!args || typeof args !== 'object') return null;
+  const hit = (v) => typeof v === 'string' && DOC_LIKE_ID.test(v.trim());
+  for (const key of TASK_ID_KEYS) if (hit(args[key])) return args[key].trim();
+  for (const key of TASK_ID_LIST_KEYS) {
+    const list = Array.isArray(args[key]) ? args[key] : [];
+    const found = list.find(hit);
+    if (found) return found.trim();
+  }
+  if (Array.isArray(args.tasks)) {
+    for (const item of args.tasks) {
+      const found = findDocLikeTaskId(item);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+export const docIdRefusal = (name, id) =>
+  `${name}: "${id}" is a doc, page or chat id, not a task id, so ClickUp ` +
+  'would answer 401 "Team not authorized". For a doc, call ' +
+  `manage_document_page with action "list" and documentId "${id}" to see its ` +
+  'pages, then action "get" with the page ids to read them. Task ids look ' +
+  'like "86capt3b" or "DEV-123".';
+
 // The nine tools this server exposes by default. Deliberately excludes
 // upstream's tenth, attach_file_to_task: it uploads a local file into ClickUp,
 // which turns any prompt injection an agent reads into a data-egress path.
@@ -51,7 +95,7 @@ export const NATIVE_TOOLS = [
           type: 'string',
           description:
             'REQUIRED: id of the task, e.g. "86capt3b". A prefixed custom id ' +
-            'like "DEV-123" works too.',
+            'like "DEV-123" works too. NOT a doc id like "2kxuzqnn-872".',
         },
         include_list_statuses: {
           type: 'boolean',
@@ -111,7 +155,7 @@ export const NATIVE_TOOLS = [
           type: 'string',
           description:
             'REQUIRED: id of the root task, e.g. "86capt3b". Works with both ' +
-            'regular and custom ids.',
+            'regular and custom ids. NOT a doc id like "2kxuzqnn-872".',
         },
         include_closed: {
           type: 'boolean',
@@ -151,7 +195,7 @@ export const NATIVE_TOOLS = [
           type: 'string',
           description:
             'REQUIRED: id of the task, e.g. "86capt3b". Works with both ' +
-            'regular and custom ids.',
+            'regular and custom ids. NOT a doc id like "2kxuzqnn-872".',
         },
         limit: {
           type: 'number',
@@ -206,13 +250,15 @@ export const DESCRIPTION_OVERRIDES = {
     'For the full details or description of one known task, prefer get_task, ' +
     'which returns a compact card instead of the raw object.\n' +
     'For the subtasks of a task do NOT use this tool — call get_task_tree, ' +
-    'which returns the whole nested tree in one compact call.',
+    'which returns the whole nested tree in one compact call.' +
+    TASK_ID_NOTE,
 };
 
 // Appended, not replaced: the upstream text still carries the write-side rules
 // for these tools, and only the routing hint is missing.
 export const DESCRIPTION_SUFFIXES = {
   task_comments:
+    `\n\nIDS:${TASK_ID_NOTE}` +
     '\n\nREADING NOTE: this returns comments ONLY. For the history of a task — ' +
     'status changes, due-date moves, assignees, tags, priority, custom ' +
     'fields — call get_task_activity, which returns those events and the ' +
@@ -224,7 +270,16 @@ export const DESCRIPTION_SUFFIXES = {
     '(2) `parent` is honoured only by create. On update it is silently ' +
     'ignored and the call still reports success, and move changes the list ' +
     'only, so an existing task cannot be re-parented through this tool. ' +
-    '(3) Status names are per list: check them with get_list_statuses.',
+    '(3) Status names are per list: check them with get_list_statuses.' +
+    `\n\nIDS:${TASK_ID_NOTE}`,
+  task_time_tracking: `\n\nIDS:${TASK_ID_NOTE}`,
+  operate_tags: `\n\nIDS:${TASK_ID_NOTE}`,
+  list_documents:
+    '\n\nIDS: doc ids look like "2kxuzqnn-872". Read a doc with ' +
+    'manage_document_page (action "list", then "get"), never with the task tools.',
+  manage_document_page:
+    '\n\nIDS: documentId and pageId look like "2kxuzqnn-872". To read a ' +
+    'doc: action "list" with its documentId, then "get" with the page ids.',
   manage_document:
     '\n\nNOTE: leave `visibility` out. On plans without private docs ' +
     '"PRIVATE" is refused with a 403 that upstream reports as an API key ' +
