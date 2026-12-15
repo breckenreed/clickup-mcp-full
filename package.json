@@ -1,7 +1,7 @@
 {
   "name": "clickup-mcp-full",
   "version": "1.2.0",
-  "description": "ClickUp MCP server with a one-call nested subtask tree, full task activity and a compact full-task read. Wraps @twofeetup/clickup-mcp.",
+  "description": "ClickUp MCP server with a one-call nested subtask tree, task comments as one log and a compact full-task read. Wraps @twofeetup/clickup-mcp.",
   "type": "module",
   "bin": {
     "clickup-mcp-full": "src/index.mjs"
