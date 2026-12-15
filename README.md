@@ -1,7 +1,7 @@
 # clickup-mcp-full
 
-A ClickUp MCP server that can read a whole nested subtask tree, a task's whole
-activity history, or one task in full, in **one call**.
+A ClickUp MCP server that can read a whole nested subtask tree, or one task in
+full, in **one call**.
 
 [![M8ven Trust Score](https://m8ven.ai/badge/mcp/breckenreed-clickup-mcp-full-qfvqac)](https://m8ven.ai/mcp/breckenreed-clickup-mcp-full-qfvqac)
 
@@ -44,6 +44,10 @@ Upstream's `task_comments` reads comments and nothing else, so "who moved this
 deadline", "when did it go to in progress", "who added that tag" are simply
 unanswerable — those events live in ClickUp's **task history**, which the
 documented v2 API does not expose at any endpoint.
+
+> **ClickUp currently refuses these events to personal tokens** (seen December
+> 2026), so today this tool returns the comments only and says so. The rest of
+> this section describes what it does when the events are available.
 
 `get_task_activity` reads the history the ClickUp web app itself reads
 (`GET /v1/task/{id}/history`), merges it with the comments, de-duplicates the
@@ -185,12 +189,12 @@ relying on tool selection.
 | `get_task` | read | One task in full: description, fields, checklists, list statuses |
 | `get_list_statuses` | read | Every status a list allows, in board order |
 | `get_task_tree` | read | Task plus all nested subtasks, any depth, one call |
-| `get_task_activity` | read | Full history of a task: system events plus comments |
+| `get_task_activity` | read | Comments on a task as one log, plus system events when ClickUp releases them (currently it does not) |
 | `get_workspace_hierarchy` | read | Spaces, folders, lists as a tree |
 | `search_tasks` | read | One task by id, one list, or workspace-wide filters |
 | `get_container` | read | Details of a single list or folder |
 | `find_members` | read | Resolve a name or email to an assignee id |
-| `task_comments` | read, write | Get and add comments (use `get_task_activity` to read) |
+| `task_comments` | read, write | Get and add comments |
 | `manage_task` | write | Create, update, delete, move, duplicate |
 | `manage_container` | write | Create, update, delete lists and folders |
 | `operate_tags` | read, write | List, create, update, delete tags |
@@ -290,13 +294,13 @@ failures were silent rather than loud: an unread `taskId` surfaced as "taskId is
 required", and `include_comments: "false"` is a non-empty string, so it read as
 true. The alias used is logged to stderr.
 
-**The activity endpoint is undocumented.** `GET /v1/task/{id}/history` is what
-the ClickUp web app calls, not part of the published v2 API: a personal token
-can read it today, but ClickUp does not promise that, and some plans or tokens
-get a 403. That failure is not fatal — `get_task_activity` then returns the
-comments plus a line saying the system events were unavailable, so the tool
-never simply breaks. It pages up to ten pages of history and ten of comments,
-spaced by `REQUEST_SPACING`.
+**System events are currently unavailable.** `GET /v1/task/{id}/history` is what
+the ClickUp web app calls, not part of the published API. As of December 2026
+it answers a personal token with 400 `JWT_008`. That is not fatal:
+`get_task_activity` returns the comments plus a line saying the events are
+missing. It still tries the endpoint on every call, so the events return by
+themselves if ClickUp allows them again. It pages up to ten pages of history and
+ten of comments, spaced by `REQUEST_SPACING`.
 
 **`search_tasks` descriptions.** The upstream description ("Works 3 ways")
 leads smaller models to put a plain id like `86capt3b` into `customTaskId`,
